@@ -1,0 +1,576 @@
+const TOC=[
+["Introduction","Pendahuluan","🎙️"],["Security Officer Organization & Qualification","Organisasi & Kualifikasi Petugas Security","👮"],["Shift Schedule, Manpower (Attendance)","Jadwal Shift, Manpower & Kehadiran","📅"],["Security Patrol (Findings & Incident Record)","Patroli Security (Temuan & Catatan Insiden)","🛡️"],["Guardhouse Human Traffic","Pergerakan Orang di Guardhouse","🚪"],["Induction Session","Sesi Induksi","💡"],["Visitor Report","Laporan Visitor","📋"],["Security System Condition","Kondisi Sistem Security","⚙️"],["Management Visit","Kunjungan Management","👥"],["Security Physical Check","Pemeriksaan Fisik Security","🔎"],["Lost and Found","Lost and Found","📦"],["Security Training Program and Drill","Program Training dan Drill Security","🎓"],["Key Highlight","Sorotan Utama","💎"],["Measure of SLA","Pengukuran SLA","🎯"]
+];
+const stateKey="alsokChiefWorkbenchStableV2";
+let state=JSON.parse(localStorage.getItem(stateKey)||"null")||{period:new Date().toISOString().slice(0,7),reportCycle:"monthly",reportWeek:"1",records:[],modulesByScope:{},evidence:[],aiByScope:{},statusByScope:{},language:"id"};
+if(!state.reportCycle)state.reportCycle="monthly";
+if(!state.reportWeek)state.reportWeek="1";
+if(!state.modulesByScope)state.modulesByScope={};
+if(state.modules && Object.keys(state.modulesByScope).length===0)state.modulesByScope[`${state.period}|monthly`]=state.modules;
+if(!state.aiByScope)state.aiByScope={};
+if(state.aiResult && !state.aiByScope[`${state.period}|monthly`])state.aiByScope[`${state.period}|monthly`]=state.aiResult;
+if(!state.statusByScope)state.statusByScope={};
+if(state.status && !state.statusByScope[`${state.period}|monthly`])state.statusByScope[`${state.period}|monthly`]=state.status;
+if(!Array.isArray(state.records))state.records=[];
+if(!Array.isArray(state.evidence))state.evidence=[];
+state.records=state.records.map(r=>Object.assign({scope:`${state.period}|monthly`,archived:false},r));
+state.evidence=state.evidence.map(r=>Object.assign({scope:`${state.period}|monthly`,archived:false},r));
+delete state.modules; delete state.aiResult; delete state.status;
+let currentModule=null;const $=id=>document.getElementById(id);
+const PDF_CDN="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";const XLSX_CDN="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
+const PPTX_CDN="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js";
+function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+function currentScope(){return `${state.period}|${state.reportCycle==="weekly"?"W"+state.reportWeek:"MONTHLY"}`}
+function activeRecords(){
+  if(state.reportCycle==="monthly"){
+    return state.records.filter(r=>!r.archived && (r.scope===`${state.period}|MONTHLY` || /^\d{4}-\d{2}\|W[1-5]$/.test(r.scope||"") && String(r.scope).startsWith(state.period+"|")));
+  }
+  return state.records.filter(r=>r.scope===currentScope()&&!r.archived);
+}
+function activeEvidence(){
+  if(state.reportCycle==="monthly"){
+    return state.evidence.filter(r=>!r.archived && (r.scope===`${state.period}|MONTHLY` || /^\d{4}-\d{2}\|W[1-5]$/.test(r.scope||"") && String(r.scope).startsWith(state.period+"|")));
+  }
+  return state.evidence.filter(r=>r.scope===currentScope()&&!r.archived);
+}
+function activeModules(){
+  if(state.reportCycle==="monthly"){
+    const merged={};
+    for(const key of Object.keys(state.modulesByScope)){
+      if(key.startsWith(state.period+"|W")) Object.assign(merged,state.modulesByScope[key]||{});
+    }
+    Object.assign(merged,state.modulesByScope[`${state.period}|MONTHLY`]||{});
+    return merged;
+  }
+  return state.modulesByScope[currentScope()]||{};
+}
+function activeAI(){return state.aiByScope[currentScope()]||""}
+function activeStatus(){return state.statusByScope[currentScope()]||"Draft"}
+function save(){localStorage.setItem(stateKey,JSON.stringify(state));renderStats();renderSourceList();renderTOC()}
+function toast(s){const t=$("toast");t.textContent=s;t.style.display="block";clearTimeout(window.__toast);window.__toast=setTimeout(()=>t.style.display="none",3000)}
+function closeOverlay(id){const el=$(id);if(el)el.classList.remove("show")}
+function tr(id,en){return state.language==="bi"?id+" / "+en:state.language==="en"?en:id}
+function renderStats(){$("recordCount").textContent=activeRecords().length;$("evidenceCount").textContent=activeEvidence().length;$("reportState").textContent=activeStatus()}
+function renderSourceList(){
+ const rs=activeRecords();
+ $("sourceFileList").innerHTML=rs.length?rs.map((r,i)=>`<div class="file-chip"><b>${esc(r.name)}</b> — ${esc(r.type||"file")} — ${r.extracted?tr("berhasil dibaca","extracted"):tr("terdaftar; data belum terbaca","registered; data not extracted")}${r.error?" — "+esc(r.error):""}<span style="display:block;font-size:11px;color:#667085;margin-top:3px">Scope: ${esc(currentScope())}</span></div>`).join(""):`<div style="color:#667085;padding:10px">Belum ada file pada periode laporan aktif.</div>`;
+}
+const DESC_EN=["Report context, purpose and scope.","Organization, qualifications, staffing and readiness.","Deployment, attendance, manpower sufficiency and shift coverage.","Patrol findings, conditions, incidents and follow-up.","Human movement through the guardhouse.","Induction sessions and compliance.","Visitor activity and reception compliance.","CCTV, access control, alarms and critical security devices.","Management visits, observations and follow-up.","Physical security, equipment and facility readiness.","Lost/found property, custody and closure.","Training, drills, competence and readiness.","Key events, achievements, risks and priorities.","SLA/KPI measurement from verified data."];
+function moduleGuide(i){return "<b>"+tr("Tujuan","Purpose")+":</b> "+(state.language==="en"?DESC_EN[i]:state.language==="bi"?TOC[i][1]+" / "+DESC_EN[i]:DESC_EN[i])+"<br><b>"+tr("Alur","Workflow")+":</b> Identify → verify → record → save → reconcile → escalate anomalies."}
+function renderTOC(){function make(x,i){const b=document.createElement("button");b.type="button";b.className="item";b.innerHTML=`<span class="icon">${x[2]}</span>${tr(x[1],x[0])}<small>${state.language==="en"?DESC_EN[i]:state.language==="bi"?x[1]+" / "+DESC_EN[i]:""+x[1]}</small>`;b.onclick=()=>openModule(i);return b}$("tocLeft").replaceChildren(...TOC.slice(0,7).map(make));$("tocRight").replaceChildren(...TOC.slice(7).map((x,j)=>make(x,j+7)));}
+function openModule(i){currentModule=i;const x=TOC[i],mods=activeModules(),m=mods[i]||{};$("drawerTitle").textContent=tr(x[1],x[0]);$("drawerSub").textContent=tr("Input Manual & Evidence","Manual Input & Evidence");$("moduleGuide").innerHTML=moduleGuide(i);$("mStatus").value=m.status||"Normal";$("mRef").value=m.ref||"";$("mNarrative").value=m.narrative||"";$("mAnalysis").value=m.analysis||"";$("mAction").value=m.action||"";$("mAttention").value=m.attention||"";$("evidenceList").textContent=(m.evidence||[]).map(v=>"• "+v).join("\n")||tr("Belum ada evidence.","No evidence yet.");$("drawerOverlay").classList.add("show")}
+$("closeDrawer").onclick=()=>closeOverlay("drawerOverlay");document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>closeOverlay(b.dataset.close));
+$("period").value=state.period;
+$("reportCycle").value=state.reportCycle;
+$("reportWeek").value=state.reportWeek;
+$("weekField").style.display=state.reportCycle==="weekly"?"block":"none";
+$("period").onchange=e=>{state.period=e.target.value;save();if(window.__renderChiefLifecycle)window.__renderChiefLifecycle();toast(tr("Periode disimpan.","Reporting period saved."))};
+$("reportCycle").onchange=e=>{state.reportCycle=e.target.value;if(window.__renderChiefLifecycle)window.__renderChiefLifecycle();$("weekField").style.display=state.reportCycle==="weekly"?"block":"none";save();toast(tr("Jenis laporan disimpan.","Report type saved."))};
+$("reportWeek").onchange=e=>{state.reportWeek=e.target.value;save();if(window.__renderChiefLifecycle)window.__renderChiefLifecycle();toast(tr("Minggu laporan disimpan.","Report week saved."))};
+$("archiveCurrentBtn").onclick=()=>{
+ const scope=currentScope();state.records.forEach(r=>{if(r.scope===scope)r.archived=true});
+ state.evidence.forEach(r=>{if(r.scope===scope)r.archived=true});
+ save();toast(tr("File periode ini diarsipkan dan tidak akan masuk laporan aktif.","This period's files are archived and excluded from active reports."));
+};
+$("deleteCurrentBtn").onclick=()=>{
+ const scope=currentScope();if(!confirm(tr("Hapus seluruh file pada periode laporan aktif? Data yang dihapus tidak dapat dipulihkan dari aplikasi.","Delete all files in the active reporting period? Deleted data cannot be recovered from the app.")))return;
+ state.records=state.records.filter(r=>r.scope!==scope);
+ state.evidence=state.evidence.filter(r=>r.scope!==scope);
+ save();toast(tr("File periode aktif dihapus.","Active-period files deleted."));
+};
+$("saveModuleBtn").onclick=()=>{if(currentModule===null)return;const mods=activeModules(),old=mods[currentModule]||{};
+mods[currentModule]={status:$("mStatus").value,ref:$("mRef").value,narrative:$("mNarrative").value,analysis:$("mAnalysis").value,action:$("mAction").value,attention:$("mAttention").value,evidence:old.evidence||[]};
+state.modulesByScope[currentScope()]=mods;state.statusByScope[currentScope()]="Draft";save();closeOverlay("drawerOverlay");toast(tr("Input modul disimpan.","Module input saved."))};
+$("mEvidence").onchange=()=>{if(currentModule===null)return;const m=activeModules()[currentModule]||{evidence:[]};m.evidence=m.evidence||[];[...$("mEvidence").files].forEach(f=>{m.evidence.push(f.name);state.evidence.push({module:currentModule,name:f.name})});const mods=activeModules();mods[currentModule]=m;state.modulesByScope[currentScope()]=mods;save();openModule(currentModule);toast(tr("Evidence ditambahkan.","Evidence added."))};
+
+function loadScript(src,name){return new Promise(resolve=>{if(window[name])return resolve(true);const s=document.createElement("script");s.src=src;s.onload=()=>resolve(!!window[name]);s.onerror=()=>resolve(false);document.head.appendChild(s)})}
+async function readPDF(file){if(!await loadScript(PDF_CDN,"pdfjsLib"))throw new Error("Pembaca PDF gagal dimuat. Pastikan internet aktif saat impor PDF.");const buf=await file.arrayBuffer();const pdf=await pdfjsLib.getDocument({data:buf}).promise;let out=[];for(let n=1;n<=pdf.numPages;n++){const page=await pdf.getPage(n);const tc=await page.getTextContent();out.push("PAGE "+n+"\\n"+tc.items.map(x=>x.str).join(" "))}return out.join("\\n\\n")}
+async function readXLSX(file){if(!await loadScript(XLSX_CDN,"XLSX"))throw new Error("Excel reader gagal dimuat; hubungkan internet.");const wb=XLSX.read(await file.arrayBuffer(),{type:"array"});return wb.SheetNames.map(n=>"SHEET: "+n+"\n"+XLSX.utils.sheet_to_csv(wb.Sheets[n])).join("\n\n")}
+async function readSource(file){const n=file.name.toLowerCase();if(n.endsWith(".xlsx")||n.endsWith(".xls"))return readXLSX(file);if(n.endsWith(".pdf"))return readPDF(file);if(n.endsWith(".csv")||n.endsWith(".json")||n.endsWith(".txt")||file.type.startsWith("text/"))return file.text();if(file.type.startsWith("image/"))return "[IMAGE EVIDENCE: "+file.name+"]";return "[UNSUPPORTED: "+file.name+"]"}
+$("uploadBtn").onclick=()=>$("sourceFiles").click();
+$("sourceFiles").onchange=async e=>{let ok=0;const scope=currentScope();for(const f of [...e.target.files]){try{const text=await readSource(f);state.records.push({name:f.name,type:f.type,size:f.size,text,extracted:true,scope,archived:false});ok++}catch(err){state.records.push({name:f.name,type:f.type,size:f.size,text:"",extracted:false,error:err.message,scope,archived:false})}}save();toast(ok+" "+tr("file berhasil dibaca dan dikunci ke periode aktif.","file(s) read and assigned to the active reporting period."));e.target.value=""};
+
+function buildPrompt(){
+  const lang=state.language==="id"?"Output hanya Bahasa Indonesia formal.":state.language==="en"?"Output hanya English formal.":"Output wajib bilingual. Untuk setiap bagian: Bahasa Indonesia terlebih dahulu, kemudian terjemahan English resmi. Jangan mencampur dua bahasa dalam satu paragraf.";
+  const src=activeRecords().map((r,i)=>`\n=== SOURCE ${i+1}: ${r.name} ===\n${r.text||"[DATA TIDAK TERBACA]"}`).join("\n");
+  const mods=activeModules();
+  const manual=TOC.map((x,i)=>{const m=mods[i];return m?`\n=== MANUAL ${x[1]} ===\nObservation: ${m.narrative||""}\nAnalysis: ${m.analysis||""}\nAction: ${m.action||""}\nAttention: ${m.attention||""}\nEvidence: ${(m.evidence||[]).join(", ")}`:""}).join("");
+  return `ACT AS CHIEF SECURITY MANAGEMENT REPORTING ANALYST FOR ALSOK INDONESIA — STT GLOBAL DATA CENTRES.
+REPORTING PERIOD: ${state.period}
+REPORT SCOPE: ${state.reportCycle==="weekly"?"Week "+state.reportWeek:"Monthly"}
+LANGUAGE MODE: ${lang}
+
+PRIMARY OBJECTIVE:
+Transform ALL supplied operational source data into one management-ready Chief Security Management Report that can be submitted to STT Global Data Centres Management and defended by the Chief Security during review or accountability sessions.
+
+NON-NEGOTIABLE GOVERNANCE:
+- Use only facts supported by the supplied source data and manual input.
+- Never invent names, dates, times, numbers, attendance percentages, SLA/KPI values, incidents, causes, status, evidence or recommendations presented as facts.
+- Consolidate repeated or overlapping field reports internally. Do NOT expose row numbers, source-row references, duplicate detection notes, parser messages, extraction messages, filenames as criticism, AI processing, prompts, or internal reasoning to management.
+- If two sources conflict, present the professionally relevant verified fact and record an appropriate data-quality note without blaming personnel.
+- Rewrite informal WhatsApp/field wording into concise formal management language while preserving the factual meaning.
+- Distinguish clearly between FACT/OBSERVATION, CHIEF ASSESSMENT, EVIDENCE, ACTION, PROGRESS, MANAGEMENT ATTENTION and RECOMMENDATION.
+- Do not convert an absence of data into a negative operational conclusion. If a metric is genuinely unavailable, state that the metric was not available for the reporting period.
+- Do not state that an issue is closed merely because a repair was mentioned. Use CLOSED only when the supplied data supports completion; use VERIFIED/CLOSED only when verification is supported.
+- A previously closed item must remain historical and must not appear as an open issue in a later reporting period unless new evidence shows recurrence.
+- The report identity must remain ALSOK Indonesia — STT Global Data Centres throughout.
+- The final document must read as a professional Chief Security management report, not as an AI-generated answer.
+
+MANAGEMENT ACCOUNTABILITY:
+Every relevant section must answer, using available facts:
+1. What happened / What was observed?
+2. Why is it significant?
+3. What evidence supports it?
+4. What action was taken?
+5. What is the current progress/status?
+6. What requires management attention?
+7. What is the recommended next step?
+
+MANDATORY REPORT STRUCTURE:
+1. Executive Summary
+2. Overall Security Posture
+3. 14-Section Management Narrative — all 14 TOC modules
+4. Key Strengths
+5. Significant Concerns
+6. Findings & Incident Overview
+7. Manpower & Operational Performance
+8. Security System & Physical Security Condition
+9. Training & Drill Performance
+10. Open Actions & Progress
+11. SLA Performance
+12. Management Attention
+13. Chief Security Recommendations
+14. Data Quality & Verification
+15. Final Chief Security Assessment
+
+THE 14 TOC MODULES MUST APPEAR IN THIS EXACT ORDER:
+1. Introduction
+2. Security Officer Organization & Qualification
+3. Shift Schedule, Manpower (Attendance)
+4. Security Patrol (Findings & Incident Record)
+5. Guardhouse Human Traffic
+6. Induction Session
+7. Visitor Report
+8. Security System Condition
+9. Management Visit
+10. Security Physical Check
+11. Lost and Found
+12. Security Training Program and Drill
+13. Key Highlight
+14. Measure of SLA
+
+FOR EACH TOC MODULE, PRESENT:
+- Observation / What Happened
+- Significance / Chief Security Analysis
+- Evidence
+- Action Taken
+- Progress / Status
+- Management Attention
+- Recommendation
+
+MANAGEMENT PRESENTATION RULES:
+- Use clear headings and subheadings.
+- Use tables only when they improve management readability.
+- Use concise paragraphs; avoid excessive repetition.
+- Remove raw field slang and unnecessary operational chatter.
+- Do not expose internal row numbers or duplicate-row findings.
+- Do not include markdown code fences around the final report.
+- Do not write commentary before or after the report.
+- Use formal Indonesian according to standard professional usage when ID is selected.
+- Use formal business English when EN is selected.
+- In bilingual mode, write complete Indonesian content first and then the corresponding English content; do not mix languages within a sentence unless a proper name, system name or technical term must remain unchanged.
+
+SOURCE DATA:
+${src}
+
+MANUAL DATA:
+${manual}`;
+}
+
+$("promptBtn").onclick=()=>{$("promptText").value=buildPrompt();$("promptOverlay").classList.add("show")};
+$("generateBtn").onclick=()=>{$("promptText").value=buildPrompt();$("promptOverlay").classList.add("show");toast(tr("Master AI Prompt siap.","Master AI Prompt is ready."))};
+$("copyPromptBtn").onclick=async()=>{try{await navigator.clipboard.writeText($("promptText").value)}catch(e){$("promptText").select();document.execCommand("copy")}toast(tr("Prompt berhasil disalin.","Prompt copied."))};
+$("modulePromptBtn").onclick=async()=>{if(currentModule===null)return;const x=TOC[currentModule],m=activeModules()[currentModule]||{};const p=`ACT AS CHIEF SECURITY ANALYST FOR ALSOK INDONESIA — STT GLOBAL DATA CENTRES.\nMODULE: ${x[0]} / ${x[1]}\nLANGUAGE: ${state.language==="id"?"Indonesian only":state.language==="en"?"English only":"Indonesian first, then English"}\nFACTS:\nObservation: ${m.narrative||"[not provided]"}\nAnalysis: ${m.analysis||"[not provided]"}\nAction: ${m.action||"[not provided]"}\nManagement Attention: ${m.attention||"[not provided]"}\nEvidence: ${(m.evidence||[]).join(", ")||"[none]"}\nRewrite professionally. Do not invent facts. Do not mention row numbers or AI processing.`;try{await navigator.clipboard.writeText(p);toast(tr("Prompt modul berhasil disalin.","Module prompt copied."))}catch(e){$("promptText").value=p;$("promptOverlay").classList.add("show")}};
+$("aiBtn").onclick=()=>{$("aiResult").value=activeAI()||"";$("aiOverlay").classList.add("show")};
+$("saveAiBtn").onclick=()=>{state.aiByScope[currentScope()]=$("aiResult").value;state.statusByScope[currentScope()]=$("aiResult").value.trim()?"Final Review":"Draft";save();closeOverlay("aiOverlay");toast(tr("Laporan AI tersimpan.","AI report saved."))};
+$("clearAiBtn").onclick=()=>{$("aiResult").value=""};
+
+function cleanReportText(v){
+  return String(v||"")
+    .replace(/\r/g,"")
+    .replace(/^\s*```(?:markdown|md|text|txt)?\s*$/gim,"")
+    .replace(/^\s*```\s*$/gim,"")
+    .replace(/\*\*(.*?)\*\*/g,"$1")
+    .replace(/__(.*?)__/g,"$1")
+    .replace(/^\s*---+\s*$/gm,"")
+    .trim();
+}
+function escAttr(v){return esc(String(v||"")).replace(/"/g,"&quot;")}
+function inlineReport(v){
+  return esc(String(v||""))
+    .replace(/\*\*(.*?)\*\*/g,"<strong>$1</strong>")
+    .replace(/__(.*?)__/g,"<strong>$1</strong>")
+    .replace(/`([^`]+)`/g,"$1");
+}
+function markdownReportHTML(raw){
+  const lines=cleanReportText(raw).split("\n"), out=[]; let i=0, listOpen=false, listType="ul";
+  function closeList(){if(listOpen){out.push(`</${listType}>`);listOpen=false;listType="ul"}}
+  while(i<lines.length){
+    let line=lines[i].trim();
+    if(!line){closeList();i++;continue}
+    if(/^#{1,6}\s+/.test(line)){
+      closeList();const m=line.match(/^(#{1,6})\s+(.*)$/);const level=Math.min(m[1].length,4);
+      out.push(`<h${level}>${inlineReport(m[2])}</h${level}>`);i++;continue;
+    }
+    if(/^\|.*\|$/.test(line) && i+1<lines.length && /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?$/.test(lines[i+1].trim())){
+      closeList();const rows=[];
+      while(i<lines.length && /^\|.*\|$/.test(lines[i].trim())){
+        const cells=lines[i].trim().replace(/^\||\|$/g,"").split("|").map(x=>x.trim());
+        if(!cells.every(x=>/^:?-+:?$/.test(x))) rows.push(cells);
+        i++;
+      }
+      if(rows.length){
+        out.push('<table class="mgmt-table"><thead><tr>'+rows[0].map(c=>`<th>${inlineReport(c)}</th>`).join("")+'</tr></thead><tbody>');
+        rows.slice(1).forEach(r=>out.push("<tr>"+rows[0].map((_,j)=>`<td>${inlineReport(r[j]||"")}</td>`).join("")+"</tr>"));
+        out.push("</tbody></table>");
+      }
+      continue;
+    }
+    const bullet=line.match(/^[-*]\s+(.*)$/);
+    if(bullet){if(!listOpen){out.push('<ul class="mgmt-list">');listOpen=true;listType="ul"}out.push(`<li>${inlineReport(bullet[1])}</li>`);i++;continue}
+    const num=line.match(/^\d+\.\s+(.*)$/);
+    if(num){if(!listOpen){out.push('<ol class="mgmt-list">');listOpen=true;listType="ol"}out.push(`<li>${inlineReport(num[1])}</li>`);i++;continue}
+    closeList();
+    // Convert simple "Label:" lines into readable subheads without inventing content.
+    if(/^[A-Z][A-Za-z0-9 /&()'—–-]{2,70}:\s*$/.test(line)){
+      out.push(`<h4>${inlineReport(line.replace(/:\s*$/,""))}</h4>`);i++;continue;
+    }
+    out.push(`<p>${inlineReport(line)}</p>`);i++;
+  }
+  closeList();return out.join("");
+}
+function reportHTML(){
+  const lang=state.language||"id";
+  const isEn=lang==="en", bi=lang==="bi";
+  const title=isEn?"CHIEF SECURITY MANAGEMENT REPORT":"LAPORAN MANAJEMEN KEAMANAN CHIEF";
+  const subtitle="ALSOK INDONESIA — STT GLOBAL DATA CENTRES";
+  const periodLabel=isEn?"Reporting Period":bi?"Periode Laporan / Reporting Period":"Periode Laporan";
+  const scopeLabel=state.reportCycle==="weekly"?(isEn?"Week ":bi?"Minggu / Week ":"Minggu ")+state.reportWeek:(isEn?"Monthly":bi?"Bulanan / Monthly":"Bulanan");
+  const languageLabel=isEn?"English":bi?"Indonesia & English":"Bahasa Indonesia";
+  const body=markdownReportHTML(activeAI());
+
+  // Use only actions belonging to the active reporting period/scope.
+  const allActions=(window.chiefActionLifecycle&&chiefActionLifecycle.list)?chiefActionLifecycle.list():[];
+  const actionData=allActions.filter(x=>state.reportCycle==="monthly"?(x.period===state.period || (!x.period && String(x.scope||"").startsWith(state.period+"|"))):(x.scope===currentScope()));
+  const modules=activeModules();
+  const moduleItems=TOC.map((x,i)=>modules[i]||{});
+  const inferred=moduleItems.map((m,i)=>({status:String(m.status||"").toUpperCase(),action:String(m.action||"").trim()})).filter(x=>x.action);
+  const inferredCounts={open:0,progress:0,closed:0,verified:0};
+  inferred.forEach(x=>{
+    if(/VERIFIED|CLOSED|SELESAI|TERTUTUP|TUNTAS/.test(x.status)) inferredCounts.closed++;
+    else if(/PROGRESS|BERJALAN|ONGOING|IN PROGRESS|DALAM PROSES/.test(x.status)) inferredCounts.progress++;
+    else inferredCounts.open++;
+  });
+  const actionCounts={
+    open:actionData.length?actionData.filter(x=>x.status==="OPEN").length:inferredCounts.open,
+    progress:actionData.length?actionData.filter(x=>x.status==="IN PROGRESS").length:inferredCounts.progress,
+    closed:actionData.length?actionData.filter(x=>x.status==="CLOSED").length:inferredCounts.closed,
+    verified:actionData.length?actionData.filter(x=>x.status==="VERIFIED/CLOSED").length:inferredCounts.verified
+  };
+  const snapshotTotal=actionData.length?actionData.length:Object.values(inferredCounts).reduce((a,b)=>a+b,0);
+  const closedCount=actionCounts.closed+actionCounts.verified;
+  const pct=snapshotTotal?Math.round((closedCount/snapshotTotal)*100):0;
+  const escHtml=esc;
+
+  const bars=[
+    [isEn?"Open":bi?"Terbuka / Open":"Terbuka",actionCounts.open,"#B42318"],
+    [isEn?"In Progress":bi?"Dalam Proses / In Progress":"Dalam Proses",actionCounts.progress,"#B7791F"],
+    [isEn?"Closed / Verified":bi?"Selesai / Terverifikasi":"Selesai / Terverifikasi",closedCount,"#2E7D32"]
+  ];
+  const chartSVG=`<svg class="action-chart" viewBox="0 0 620 205" role="img" aria-label="${isEn?"Action status chart":"Grafik status tindakan"}">
+    ${bars.map((b,i)=>{const y=34+i*52,w=snapshotTotal?Math.round((b[1]/Math.max(snapshotTotal,1))*420):0;return `<text x="0" y="${y+13}" class="chart-label">${escHtml(b[0])}</text><rect x="155" y="${y}" width="420" height="20" rx="5" fill="#E9EEF4"/><rect x="155" y="${y}" width="${w}" height="20" rx="5" fill="${b[2]}"/><text x="${Math.min(585,165+w)}" y="${y+15}" class="chart-value">${b[1]}</text>`}).join("")}
+  </svg>`;
+
+  const mgmtAttention=moduleItems.filter(m=>String(m.attention||"").trim()).slice(0,8);
+  const attentionHTML=mgmtAttention.length?`<div class="attention-grid">${mgmtAttention.map((m,i)=>`<div class="attention-item"><b>${i+1}. ${escHtml(String(m.attention).split(/\n/)[0].slice(0,180))}</b><span>${escHtml(String(m.action||"").slice(0,220))}</span></div>`).join("")}</div>`:"";
+
+  const snapshotHTML=`<section class="snapshot page-break">
+    <div class="snapshot-head"><div><div class="eyebrow">${isEn?"EXECUTIVE OVERVIEW":bi?"IKHTISAR MANAJEMEN / EXECUTIVE OVERVIEW":"IKHTISAR MANAJEMEN"}</div><h2>${isEn?"Management Snapshot":bi?"Ikhtisar Manajemen / Management Snapshot":"Ikhtisar Manajemen"}</h2></div><div class="snapshot-scope">${escHtml(state.period)} · ${escHtml(scopeLabel)}</div></div>
+    <div class="kpis">
+      <div><b>${activeRecords().length}</b><span>${isEn?"Source Records":bi?"Data Sumber / Source Records":"Data Sumber"}</span></div>
+      <div><b>${actionCounts.open}</b><span>${isEn?"Open Actions":bi?"Tindakan Terbuka / Open Actions":"Tindakan Terbuka"}</span></div>
+      <div><b>${actionCounts.progress}</b><span>${isEn?"In Progress":bi?"Dalam Proses / In Progress":"Dalam Proses"}</span></div>
+      <div><b>${closedCount}</b><span>${isEn?"Closed / Verified":bi?"Selesai / Terverifikasi":"Selesai / Terverifikasi"}</span></div>
+    </div>
+    <div class="snapshot-grid">
+      <div class="chart-card"><div class="card-title">${isEn?"Action Status":bi?"Status Tindakan / Action Status":"Status Tindakan"}</div>${chartSVG}<div class="chart-note">${snapshotTotal?`${closedCount} ${isEn?"of":"dari"} ${snapshotTotal} ${isEn?"actions closed or verified":"tindakan selesai atau terverifikasi"}.`:isEn?"No action data available.":"Belum ada data tindakan."}</div></div>
+      <div class="closure-card"><div class="card-title">${isEn?"Closure Rate":bi?"Tingkat Penyelesaian / Closure Rate":"Tingkat Penyelesaian"}</div><div class="donut"><div class="donut-ring" style="--pct:${pct*3.6}deg"><div class="donut-inner"><b>${pct}%</b><span>${isEn?"Closed":bi?"Selesai":"Selesai"}</span></div></div></div><div class="closure-note">${snapshotTotal?`${closedCount} / ${snapshotTotal}`:"—"}</div></div>
+    </div>
+    ${attentionHTML?`<div class="attention-card"><div class="card-title">${isEn?"Management Attention":bi?"Perhatian Manajemen / Management Attention":"Perhatian Manajemen"}</div>${attentionHTML}</div>`:""}
+  </section>`;
+
+  return `<!doctype html><html lang="${isEn?"en":"id"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escAttr(title)}</title>
+  <style>
+  @page{size:A4 portrait;margin:14mm 14mm 16mm 14mm}
+  *{box-sizing:border-box}
+  html,body{margin:0!important;padding:0!important;background:#fff;width:auto!important;min-width:0!important;max-width:none!important}
+  body{color:#172033;font-family:"Aptos","Arial",sans-serif;font-size:10.5pt;line-height:1.48;overflow-wrap:anywhere;word-wrap:break-word}
+  .page-inner{width:100%;max-width:182mm;margin:0 auto}
+  .cover,.snapshot{width:100%;max-width:182mm;margin:0 auto;padding:0;min-height:260mm}
+  .cover{display:flex;flex-direction:column;justify-content:center;page-break-after:always;break-after:page}
+  .brand{font-size:12pt;font-weight:700;letter-spacing:1.8px;color:#8a1738;text-transform:uppercase}
+  .org{font-size:13pt;font-weight:700;color:#294b78;margin-top:8px}
+  .cover h1{font-size:28pt;line-height:1.12;color:#092b57;margin:28px 0 12px;max-width:170mm}
+  .cover .rule{width:58mm;height:4px;background:#c79019;margin:16px 0 24px}
+  .period{font-size:14pt;font-weight:700;color:#26384f}
+  .meta{margin-top:30mm;padding:14px 16px;border-left:5px solid #c79019;background:#f4f7fb;border-radius:6px}
+  .meta div{margin:5px 0}
+  .snapshot{padding-top:4mm}
+  .snapshot-head{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #c79019;padding-bottom:8px;margin-bottom:14px}
+  .snapshot h2{font-size:20pt;color:#092b57;margin:2px 0 0}.eyebrow{font-size:8pt;letter-spacing:1.4px;font-weight:700;color:#8a1738}.snapshot-scope{font-size:9pt;color:#657386}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin:12px 0 16px}.kpis>div{border:1px solid #D5DFEB;border-top:4px solid #0D3768;border-radius:7px;padding:11px 8px;text-align:center;background:#F7F9FC}.kpis b{display:block;font-size:19pt;color:#0D3768;line-height:1.1}.kpis span{display:block;font-size:8.2pt;color:#657386;margin-top:5px}
+  .snapshot-grid{display:grid;grid-template-columns:1.7fr .8fr;gap:12px}.chart-card,.closure-card{border:1px solid #D5DFEB;border-radius:8px;padding:12px;background:#fff;min-height:175px}.card-title{font-size:10.5pt;font-weight:700;color:#243B57;margin-bottom:7px}.action-chart{width:100%;height:auto;display:block}.chart-label{font:11px Arial,sans-serif;fill:#34495E}.chart-value{font:bold 11px Arial,sans-serif;fill:#243B57}.chart-note,.closure-note{text-align:center;font-size:8.5pt;color:#657386;line-height:1.35;margin-top:4px}
+  .donut{display:grid;place-items:center;margin:8px auto;width:120px;height:120px}.donut-ring{width:120px;height:120px;border-radius:50%;background:conic-gradient(#2E7D32 var(--pct),#E8EDF3 0);display:grid;place-items:center}.donut-inner{width:80px;height:80px;border-radius:50%;background:#fff;display:flex;flex-direction:column;justify-content:center;align-items:center}.donut-inner b{font-size:19pt;color:#2E7D32}.donut-inner span{font-size:8pt;color:#657386}
+  .attention-card{margin-top:12px;border:1px solid #D5DFEB;border-radius:8px;padding:12px}.attention-grid{display:grid;gap:8px}.attention-item{padding:9px 10px;border-left:4px solid #B7791F;background:#F8FAFC}.attention-item b{display:block;font-size:9.2pt;color:#243B57}.attention-item span{display:block;font-size:8.5pt;color:#657386;margin-top:3px}
+  .report-content{width:100%;max-width:182mm;margin:0 auto;padding:0}
+  .report-body{display:block!important;width:100%!important;max-width:100%!important;margin:0!important;padding:0!important}
+  .report-body>h1{font-size:20pt;color:#092b57;border-bottom:3px solid #c79019;padding-bottom:8px;margin:0 0 15px;page-break-after:avoid;break-after:avoid}
+  .report-body>h2{font-size:16pt;color:#123f73;margin:25px 0 10px;padding-bottom:5px;border-bottom:1px solid #CBD7E4;page-break-after:avoid;break-after:avoid}
+  .report-body>h3{font-size:13pt;color:#1A527F;margin:19px 0 8px;page-break-after:avoid;break-after:avoid}.report-body h4{font-size:11.5pt;color:#254D73;margin:14px 0 5px;page-break-after:avoid;break-after:avoid}
+  .report-body p{margin:0 0 9px;text-align:left;orphans:3;widows:3}.report-body strong{font-weight:700;color:#152F50}
+  .mgmt-list{margin:5px 0 11px 20px;padding:0}.mgmt-list li{margin:4px 0;padding-left:3px}.report-body ul,.report-body ol{margin:5px 0 11px 20px;padding-left:18px}
+  .mgmt-table{display:table;width:100%!important;max-width:100%!important;table-layout:fixed;border-collapse:collapse;margin:11px 0 17px;font-size:9pt;page-break-inside:auto;break-inside:auto}.mgmt-table thead{display:table-header-group}.mgmt-table tbody{display:table-row-group}.mgmt-table th{background:#0D3768;color:#fff;text-align:left;font-weight:700;padding:7px 8px;border:1px solid #B9C8D8}.mgmt-table td{padding:6px 8px;border:1px solid #C9D3DF;vertical-align:top;overflow-wrap:anywhere;word-break:normal}.mgmt-table tr:nth-child(even) td{background:#F7F9FB}.mgmt-table tr{page-break-inside:avoid;break-inside:avoid}
+  hr{border:0;border-top:1px solid #D6DEE8;margin:18px 0}.notice{padding:10px 12px;background:#F8FAFC;border:1px solid #D8E0EA;border-left:4px solid #0D6EAA;border-radius:5px;margin:12px 0}.evidence-index{font-size:8.5pt;color:#536273;border:1px solid #D5DFEB;background:#F8FAFC;padding:9px 10px;border-radius:6px;margin:12px 0}
+  .report-body,.report-body>*{max-width:100%!important;min-width:0!important}.report-body p,.report-body li,.report-body h1,.report-body h2,.report-body h3,.report-body h4{width:auto!important;max-width:100%!important;text-align:left}.report-body table{margin-left:0!important;margin-right:0!important}
+  img,svg,canvas{max-width:100%!important;height:auto}pre,code{white-space:pre-wrap!important;overflow-wrap:anywhere!important;word-break:break-word!important}
+  .doc-footer{margin-top:26px;padding-top:9px;border-top:1px solid #D6DEE8;font-size:8pt;color:#697586;display:flex;justify-content:space-between;gap:10px}
+  .page-break{page-break-after:always;break-after:page}
+  @media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}.no-print{display:none!important}.cover,.snapshot,.report-content{width:100%!important;max-width:182mm!important;margin-left:auto!important;margin-right:auto!important}}
+  @media(max-width:900px){.kpis{grid-template-columns:1fr 1fr}.snapshot-grid{grid-template-columns:1fr}}
+  </style></head><body>
+  <section class="cover page-inner">
+    <div class="brand">ALSOK INDONESIA</div><div class="org">STT GLOBAL DATA CENTRES</div><h1>${escHtml(title)}</h1><div class="rule"></div><div class="period">${escHtml(periodLabel)}: ${escHtml(state.period)} · ${escHtml(scopeLabel)}</div>
+    <div class="meta"><div><strong>${isEn?"Document Type":"Jenis Dokumen"}:</strong> ${isEn?"Management Report":"Laporan Manajemen Keamanan"}</div><div><strong>${isEn?"Language":"Bahasa"}:</strong> ${escHtml(languageLabel)}</div><div><strong>${isEn?"Prepared for":"Disusun untuk"}:</strong> STT Global Data Centres Management</div><div><strong>${isEn?"Prepared by":"Disusun oleh"}:</strong> Chief Security — ALSOK Indonesia</div></div>
+  </section>
+  ${snapshotHTML}
+  <main class="report-content"><div class="report-body">${body}<div class="doc-footer"><span>ALSOK Indonesia — STT Global Data Centres</span><span>${escHtml(state.period)} · ${escHtml(scopeLabel)}</span></div></div></main>
+  </body></html>`;
+}
+$("printBtn").onclick=()=>{
+  if(!activeAI().trim()){toast(tr("Simpan hasil AI terlebih dahulu.","Save the AI report first."));return}
+  const w=window.open("","_blank");
+  if(!w){toast("Browser memblokir jendela cetak.");return}
+  w.document.open();w.document.write(reportHTML());w.document.close();
+  setTimeout(()=>{w.focus();w.print()},700);
+};
+
+async function exportExcel(){
+  if(!activeAI().trim()){toast(tr("Simpan hasil AI terlebih dahulu.","Save the AI report first."));return}
+  if(!await loadScript(XLSX_CDN,"XLSX")){toast("Excel engine gagal dimuat.");return}
+  const wb=XLSX.utils.book_new();
+  const ai=activeAI();
+  const mods=activeModules();
+  const actions=(window.chiefActionLifecycle&&chiefActionLifecycle.list)?chiefActionLifecycle.list().filter(x=>state.reportCycle==="monthly"?(x.period===state.period):(x.scope===currentScope())):[];
+  const closed=actions.filter(x=>x.status==="CLOSED"||x.status==="VERIFIED/CLOSED").length;
+  const total=actions.length;
+  const pct=total?Math.round(closed/total*100):0;
+  const summary=[
+    ["ALSOK INDONESIA — STT GLOBAL DATA CENTRES"],
+    [state.language==="en"?"CHIEF SECURITY MANAGEMENT REPORT":"LAPORAN MANAJEMEN KEAMANAN CHIEF"],
+    ["Periode / Reporting Period",state.period],
+    ["Scope",currentScope()],
+    [],
+    ["Management KPI","Value"],
+    ["Source Records",activeRecords().length],
+    ["Evidence Files",activeEvidence().length],
+    ["Open Actions",actions.filter(x=>x.status==="OPEN").length],
+    ["In Progress",actions.filter(x=>x.status==="IN PROGRESS").length],
+    ["Closed / Verified",closed],
+    ["Closure Rate",pct+"%"],
+    [],
+    ["Final AI Report"],
+    ...ai.split(/\n/).map(x=>[x])
+  ];
+  const ws1=XLSX.utils.aoa_to_sheet(summary);ws1["A1"].s={font:{bold:true,color:{rgb:"FFFFFF"},sz:16},fill:{fgColor:{rgb:"0D3768"}}};ws1["A2"].s={font:{bold:true,sz:13},fill:{fgColor:{rgb:"EAF0F7"}}};ws1["A6"].s=ws1["B6"].s={font:{bold:true,color:{rgb:"FFFFFF"}},fill:{fgColor:{rgb:"0D3768"}}};ws1["A14"].s={font:{bold:true,color:{rgb:"FFFFFF"}},fill:{fgColor:{rgb:"0D3768"}}};ws1["!cols"]=[{wch:90},{wch:28}];XLSX.utils.book_append_sheet(wb,ws1,"Executive Summary");
+
+  const tocRows=[["No.","Module","Status","Reference / Date","Observation / Narrative","Chief Analysis","Action & Progress","Management Attention / Recommendation","Evidence"]];
+  TOC.forEach((x,i)=>{const m=mods[i]||{};tocRows.push([i+1,x[1],m.status||"",m.ref||"",m.narrative||"",m.analysis||"",m.action||"",m.attention||"",(m.evidence||[]).join("; ")]);});
+  const ws2=XLSX.utils.aoa_to_sheet(tocRows);ws2["!cols"]=[{wch:6},{wch:34},{wch:18},{wch:22},{wch:48},{wch:48},{wch:48},{wch:48},{wch:36}];XLSX.utils.book_append_sheet(wb,ws2,"14 TOC Data");
+
+  const ar=[ ["ID","Period","Scope","Priority","Status","Title / Action","Closure Evidence","Created","Updated","Closed","Verified"] ];
+  actions.forEach(x=>ar.push([x.id,x.period||"",x.scope||"",x.priority||"",x.status||"",x.title||x.action||"",x.closureEvidence||"",x.createdAt||"",x.updatedAt||"",x.closedAt||"",x.verifiedAt||""]));
+  const ws3=XLSX.utils.aoa_to_sheet(ar);ws3["!cols"]=[{wch:18},{wch:14},{wch:18},{wch:12},{wch:18},{wch:48},{wch:50},{wch:24},{wch:24},{wch:24},{wch:24}];XLSX.utils.book_append_sheet(wb,ws3,"Action Tracker");
+
+  const sr=[["File","Type","Size","Scope","Extracted","Status / Error"]];activeRecords().forEach(r=>sr.push([r.name||"",r.type||"",r.size||0,r.scope||"",r.extracted?"YES":"NO",r.error||"OK"]));const ws4=XLSX.utils.aoa_to_sheet(sr);ws4["!cols"]=[{wch:48},{wch:32},{wch:14},{wch:20},{wch:12},{wch:48}];XLSX.utils.book_append_sheet(wb,ws4,"Source Register");
+
+  const er=[["Evidence ID","Module","Evidence File","Scope"]];let eid=1;TOC.forEach((x,i)=>{const m=mods[i]||{};(m.evidence||[]).forEach(name=>er.push([`EV-${state.period.replace(/-/g,"")}-${String(eid++).padStart(3,"0")}`,x[1],name,currentScope()]));});activeEvidence().forEach(r=>er.push([`EV-${state.period.replace(/-/g,"")}-${String(eid++).padStart(3,"0")}`,r.module!=null?(TOC[r.module]||["",""])[1]:"Source Evidence",r.name||"",r.scope||currentScope()]));const ws5=XLSX.utils.aoa_to_sheet(er);ws5["!cols"]=[{wch:22},{wch:38},{wch:50},{wch:22}];XLSX.utils.book_append_sheet(wb,ws5,"Evidence Index");
+
+  XLSX.writeFile(wb,`ALSOK_STT_Chief_Security_Report_${state.period}_${state.reportCycle}.xlsx`);toast(tr("Excel management package berhasil dibuat.","Management Excel package created."));
+}
+$("exportExcelBtn").onclick=exportExcel;
+
+async function exportPPT(){
+  if(!activeAI().trim()){toast(tr("Simpan hasil AI terlebih dahulu.","Save the AI report first."));return}
+  if(!await loadScript(PPTX_CDN,"pptxgen")){toast("PPTX engine gagal dimuat.");return}
+  const ppt=new pptxgen();ppt.layout="LAYOUT_WIDE";ppt.author="ALSOK Indonesia";ppt.company="ALSOK Indonesia";ppt.subject="Chief Security Management Report";ppt.title="Chief Security Management Report";ppt.lang=state.language==="en"?"en-US":"id-ID";
+  const navy="0D3768",gold="C79019",ink="172033",muted="657386",bg="F4F7FB";
+  function base(slide,title,subtitle){slide.background={color:"FFFFFF"};slide.addShape(ppt.ShapeType.rect,{x:0,y:0,w:13.333,h:.18,fill:{color:gold},line:{color:gold}});slide.addText(title,{x:.65,y:.45,w:12,h:.55,fontFace:"Aptos",fontSize:24,bold:true,color:navy,margin:0});if(subtitle)slide.addText(subtitle,{x:.65,y:1.05,w:12,h:.35,fontFace:"Aptos",fontSize:10,color:muted,margin:0})}
+  let sl=ppt.addSlide();sl.background={color:bg};sl.addText("ALSOK INDONESIA",{x:.7,y:.75,w:11.8,h:.4,fontSize:18,bold:true,color:"8A1738"});sl.addText("STT GLOBAL DATA CENTRES",{x:.7,y:1.25,w:11.8,h:.35,fontSize:14,color:navy});sl.addText(state.language==="en"?"CHIEF SECURITY MANAGEMENT REPORT":"LAPORAN MANAJEMEN KEAMANAN CHIEF",{x:.7,y:2.15,w:11.8,h:1,fontSize:28,bold:true,color:navy,fit:"shrink"});sl.addText(`${state.language==="en"?"Reporting Period":"Periode Laporan"}: ${state.period}`,{x:.7,y:3.45,w:8,h:.4,fontSize:15,bold:true,color:ink});
+  const acts=(window.chiefActionLifecycle&&chiefActionLifecycle.list)?chiefActionLifecycle.list().filter(x=>state.reportCycle==="monthly"?(x.period===state.period):(x.scope===currentScope())):[];const counts=[acts.filter(x=>x.status==="OPEN").length,acts.filter(x=>x.status==="IN PROGRESS").length,acts.filter(x=>x.status==="CLOSED"||x.status==="VERIFIED/CLOSED").length];
+  sl=ppt.addSlide();base(sl,state.language==="en"?"Management Snapshot":"Ikhtisar Manajemen",`${state.period} · ${currentScope()}`);sl.addText(["Source Records",String(activeRecords().length),"Evidence",String(activeEvidence().length),"Open Actions",String(counts[0]),"In Progress",String(counts[1]),"Closed / Verified",String(counts[2])].join("   •   "),{x:.7,y:1.6,w:12,h:.5,fontSize:15,bold:true,color:ink,fit:"shrink"});const total=counts.reduce((a,b)=>a+b,0),cl=counts[2],rate=total?Math.round(cl/total*100):0;sl.addChart(ppt.ChartType.bar,[{name:"Actions",labels:["Open","In Progress","Closed / Verified"],values:counts}],{x:.75,y:2.45,w:7.2,h:3.7,catAxisLabelFontSize:12,valAxisLabelFontSize:10,showLegend:false,showTitle:false,showValue:true,chartColors:["B42318"]});sl.addText(`Closure Rate\n${rate}%`,{x:8.45,y:2.65,w:3.7,h:1.3,fontSize:25,bold:true,color:"2E7D32",align:"center",valign:"mid",margin:.08});
+
+  const lines=cleanReportText(activeAI()).split(/\n/);let currentTitle="Chief Security Assessment",buf=[];function flush(){if(!buf.length)return;const slide=ppt.addSlide();base(slide,currentTitle,`${state.period} · ALSOK Indonesia`);const text=buf.join("\n").replace(/\|/g," • ").slice(0,5200);slide.addText(text,{x:.75,y:1.55,w:11.8,h:5.45,fontSize:14,color:ink,breakLine:false,fit:"shrink",valign:"top",margin:.04,bullet:{type:"none"}});buf=[]}
+  for(const line of lines){const h=line.match(/^#{2,3}\s+(.*)$/);if(h){flush();currentTitle=h[1].replace(/\*\*/g,"").trim();continue}if(!line.trim())continue;if(/^#{1}\s+/.test(line))continue;buf.push(line.replace(/^[-*]\s+/,"• "));if(buf.join("\n").length>4300)flush()}flush();
+  const endSlide=ppt.addSlide();base(endSlide,state.language==="en"?"Management Attention & Recommendations":"Perhatian Manajemen & Rekomendasi",`${state.period}`);const attention=TOC.map((x,i)=>{const m=activeModules()[i]||{};return m.attention?`${i+1}. ${m.attention}`:""}).filter(Boolean).join("\n");endSlide.addText((attention||"Tidak ada perhatian manajemen yang dicatat.").slice(0,6000),{x:.75,y:1.55,w:11.8,h:5.4,fontSize:14,color:ink,fit:"shrink",valign:"top"});
+  await ppt.writeFile({fileName:`ALSOK_STT_Chief_Security_Report_${state.period}_${state.reportCycle}.pptx`});toast(tr("PPTX management package berhasil dibuat.","Management PPTX package created."));
+}
+$("pptBtn").onclick=exportPPT;
+
+$("backupBtn").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:"application/json"}));a.download=`ALSOK_STT_Chief_Security_Backup_${state.period}.json`;a.click();toast(tr("Backup berhasil.","Backup created."))};
+$("restoreBtn").onclick=()=>$("restoreFile").click();
+$("restoreFile").onchange=async e=>{try{const x=JSON.parse(await e.target.files[0].text());if(!x.records||!x.modules)throw 0;state=x;save();renderTOC();renderLanguage();toast(tr("Backup berhasil dipulihkan.","Backup restored."))}catch(err){toast(tr("Restore gagal. File backup tidak valid.","Restore failed. Invalid backup."))}e.target.value=""};
+
+async function hashText(v){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+function openLanguageSettings(){const has=!!localStorage.getItem("alsokLanguagePasswordHashV2");$("languagePassword").value="";$("languagePasswordConfirm").value="";$("languageChoices").classList.add("hidden");$("newPasswordSection").classList.add("hidden");$("changeLanguagePassword").classList.add("hidden");$("unlockLanguage").classList.remove("hidden");$("languagePasswordConfirm").classList.toggle("hidden",has);$("languagePasswordHint").textContent=has?"Masukkan password lama. Password lama wajib benar untuk membuka English/Bilingual atau mengganti password.":"Belum ada password. Buat password sendiri. Jika kosong, aplikasi tetap Indonesia.";$("languageOverlay").classList.add("show")}
+async function unlockLanguageOptions(){const p=$("languagePassword").value;const c=$("languagePasswordConfirm").value;const stored=localStorage.getItem("alsokLanguagePasswordHashV2");if(!p){state.language="id";save();renderLanguage();closeOverlay("languageOverlay");toast("Bahasa Indonesia tetap default.");return}const hash=await hashText(p);if(!stored){if(p.length<4){toast("Password minimal 4 karakter.");return}if(p!==c){toast("Konfirmasi password tidak sama.");return}localStorage.setItem("alsokLanguagePasswordHashV2",hash);$("languagePasswordConfirm").classList.add("hidden");$("languageChoices").classList.remove("hidden");$("changeLanguagePassword").classList.remove("hidden");$("unlockLanguage").classList.add("hidden");toast("Password berhasil dibuat.");return}if(hash!==stored){state.language="id";save();renderLanguage();toast("Password lama salah. Bahasa Indonesia tetap aktif.");return}$("languageChoices").classList.remove("hidden");$("changeLanguagePassword").classList.remove("hidden");$("unlockLanguage").classList.add("hidden");toast("Password terverifikasi.")}
+function setLanguage(mode){state.language=mode;save();renderLanguage();closeOverlay("languageOverlay");toast(mode==="id"?"Bahasa Indonesia aktif.":mode==="en"?"English mode aktif.":"Bilingual mode aktif.")}
+async function startChangeLanguagePassword(){const old=$("languagePassword").value,stored=localStorage.getItem("alsokLanguagePasswordHashV2");if(!stored||await hashText(old)!==stored){toast("Password lama wajib benar.");return}$("newPasswordSection").classList.remove("hidden");$("languageChoices").classList.add("hidden");$("changeLanguagePassword").classList.add("hidden");$("unlockLanguage").classList.add("hidden")}
+async function saveNewLanguagePassword(){const old=$("languagePassword").value,np=$("newLanguagePassword").value,cp=$("newLanguagePasswordConfirm").value,stored=localStorage.getItem("alsokLanguagePasswordHashV2");if(!stored||await hashText(old)!==stored){toast("Password lama salah.");return}if(np.length<4){toast("Password baru minimal 4 karakter.");return}if(np!==cp){toast("Konfirmasi password baru tidak sama.");return}if(np===old){toast("Password baru harus berbeda.");return}localStorage.setItem("alsokLanguagePasswordHashV2",await hashText(np));$("newPasswordSection").classList.add("hidden");$("languageChoices").classList.remove("hidden");$("changeLanguagePassword").classList.remove("hidden");$("languagePassword").value="";toast("Password baru berhasil disimpan.")}
+$("langBtn").onclick=openLanguageSettings;$("closeLanguage").onclick=()=>closeOverlay("languageOverlay");$("unlockLanguage").onclick=unlockLanguageOptions;$("chooseId").onclick=()=>setLanguage("id");$("chooseEn").onclick=()=>setLanguage("en");$("chooseBi").onclick=()=>setLanguage("bi");$("changeLanguagePassword").onclick=startChangeLanguagePassword;$("saveNewLanguagePassword").onclick=saveNewLanguagePassword;$("cancelNewLanguagePassword").onclick=()=>{$("newPasswordSection").classList.add("hidden");$("languageChoices").classList.remove("hidden");$("changeLanguagePassword").classList.remove("hidden")};
+
+const UI={id:{lang:"🇮🇩 ID • Language",brandTitle:"ALSOK Indonesia — Chief Security Reporting Workbench",brandSub:"STT Global Data Centres • Pelaporan Manajemen Keamanan Chief Security",period:"Periode Pelaporan",upload:"＋ Unggah Data Sumber",prompt:"✦ Buat Prompt AI",ai:"Hasil AI / Laporan Final",toc:"Daftar Isi",source:"Data sumber",evidence:"File bukti",status:"Status laporan",draft:"Draf",manual:"Input Manual",ref:"Referensi / Tanggal",narrative:"Narasi / Observasi",analysis:"Signifikansi / Analisis Chief Security",action:"Tindakan & Kemajuan",attention:"Perhatian Manajemen & Rekomendasi",evidenceTitle:"Bukti / Evidence",saveManual:"Simpan Input Manual",modulePrompt:"✦ Buat Prompt Modul",generate:"Buat Laporan Chief",print:"Cetak / PDF",excel:"Excel",ppt:"PPTX",guide:"Unggah data lapangan → buat prompt → salin ke AI → tempel hasil AI → edit → simpan → ekspor."},en:{lang:"🇬🇧 EN • Language",brandTitle:"ALSOK Indonesia — Chief Security Reporting Workbench",brandSub:"STT Global Data Centres • Chief Security Management Reporting",period:"Reporting Period",upload:"＋ Upload Source Data",prompt:"✦ Generate AI Prompt",ai:"AI Result / Final Report",toc:"Table of Content",source:"Source records",evidence:"Evidence files",status:"Report status",draft:"Draft",manual:"Manual Input",ref:"Reference / Date",narrative:"Narrative / Observation",analysis:"Significance / Chief Security Analysis",action:"Action & Progress",attention:"Management Attention & Recommendation",evidenceTitle:"Evidence",saveManual:"Save Manual Input",modulePrompt:"✦ Generate Module Prompt",generate:"Generate Chief Report",print:"Print / PDF",excel:"Excel",ppt:"PPTX",guide:"Upload field data → generate prompt → copy to AI → paste AI result → edit → save → export."},bi:{lang:"🇮🇩 ID + 🇬🇧 EN • Language",brandTitle:"ALSOK Indonesia — Chief Security Reporting Workbench",brandSub:"STT Global Data Centres • Pelaporan Manajemen Keamanan Chief Security / Chief Security Management Reporting",period:"Periode Pelaporan / Reporting Period",upload:"＋ Unggah Data Sumber / Upload Source Data",prompt:"✦ Buat Prompt AI / Generate AI Prompt",ai:"Hasil AI / Laporan Final — AI Result / Final Report",toc:"Daftar Isi / Table of Content",source:"Data sumber / Source records",evidence:"File bukti / Evidence files",status:"Status laporan / Report status",draft:"Draf / Draft",manual:"Input Manual / Manual Input",ref:"Referensi / Tanggal — Reference / Date",narrative:"Narasi / Observasi — Narrative / Observation",analysis:"Signifikansi / Analisis Chief Security — Significance / Chief Security Analysis",action:"Tindakan & Kemajuan — Action & Progress",attention:"Perhatian Manajemen & Rekomendasi — Management Attention & Recommendation",evidenceTitle:"Bukti / Evidence",saveManual:"Simpan Input Manual / Save Manual Input",modulePrompt:"✦ Buat Prompt Modul / Generate Module Prompt",generate:"Buat Laporan Chief / Generate Chief Report",print:"Cetak / PDF — Print / PDF",excel:"Excel",ppt:"PPTX",guide:"Unggah data lapangan → buat prompt → salin ke AI → tempel hasil AI → edit → simpan → ekspor. / Upload field data → generate prompt → copy to AI → paste AI result → edit → save → export."}};
+function renderLanguage(){const L=UI[state.language]||UI.id;$("langBtn").textContent=L.lang;$("brandTitle").textContent=L.brandTitle;$("brandSub").textContent=L.brandSub;$("periodLabel").textContent=L.period;$("uploadBtn").textContent=L.upload;$("promptBtn").textContent=L.prompt;$("aiBtn").textContent=L.ai;$("tocTitle").textContent=L.toc;$("sourceStat").textContent=L.source;$("evidenceStat").textContent=L.evidence;$("statusStat").textContent=L.status;$("reportState").textContent=state.status==="Draft"?L.draft:state.status;$("manualTitle").textContent=L.manual;$("refLabel").textContent=L.ref;$("narrativeLabel").textContent=L.narrative;$("analysisLabel").textContent=L.analysis;$("actionLabel").textContent=L.action;$("attentionLabel").textContent=L.attention;$("evidenceTitle").textContent=L.evidenceTitle;$("saveModuleBtn").textContent=L.saveManual;$("modulePromptBtn").textContent=L.modulePrompt;$("promptModalTitle").textContent=L.generate;$("copyPromptBtn").textContent=state.language==="en"?"Copy Prompt":state.language==="bi"?"Salin Prompt / Copy Prompt":"Salin Prompt";$("aiModalTitle").textContent=L.ai;$("aiResultTitle").textContent=state.language==="en"?"Paste AI-Generated Report":state.language==="bi"?"Tempel Hasil Laporan AI / Paste AI-Generated Report":"Tempel Hasil Laporan AI";$("clearAiBtn").textContent=state.language==="en"?"Clear":state.language==="bi"?"Hapus / Clear":"Hapus";$("saveAiBtn").textContent=state.language==="en"?"Save Final Chief Report":state.language==="bi"?"Simpan Laporan Final / Save Final Chief Report":"Simpan Laporan Final";$("generateBtn").textContent=L.generate;$("printBtn").textContent=L.print;$("exportExcelBtn").textContent=L.excel;$("pptBtn").textContent=L.ppt;$("workflow").textContent=L.guide;$("promptGuide").textContent=L.guide;$("aiGuide").textContent=L.guide;$("languageModalTitle").textContent=state.language==="en"?"Language Settings":state.language==="bi"?"Pengaturan Bahasa / Language Settings":"Pengaturan Bahasa";$("languagePasswordTitle").textContent=state.language==="en"?"Language Password":state.language==="bi"?"Password Bahasa / Language Password":"Password Bahasa";$("languageChoiceTitle").textContent=state.language==="en"?"Choose Language Mode":state.language==="bi"?"Pilih Mode Bahasa / Choose Language Mode":"Pilih Mode Bahasa";$("newPasswordTitle").textContent=state.language==="en"?"Change Language Password":state.language==="bi"?"Ganti Password Bahasa / Change Language Password":"Ganti Password Bahasa";$("saveNewLanguagePassword").textContent=state.language==="en"?"Save New Password":state.language==="bi"?"Simpan Password Baru / Save New Password":"Simpan Password Baru";$("cancelNewLanguagePassword").textContent=state.language==="en"?"Cancel":state.language==="bi"?"Batal / Cancel":"Batal";$("changeLanguagePassword").textContent=state.language==="en"?"Change / Reset Language Password":state.language==="bi"?"Ganti / Reset Password Bahasa":"Ganti / Reset Password Bahasa";renderTOC()}
+$("period").value=state.period;renderTOC();renderStats();renderSourceList();renderLanguage();
+
+/* ===== CHIEF SECURITY MANAGEMENT REPORT LIFECYCLE ===== */
+(function(){
+  const CSM_KEY="alsokChiefActionsV2";
+  function csmLoad(){try{return JSON.parse(localStorage.getItem(CSM_KEY)||"[]")}catch(e){return[]}}
+  function csmSave(a){localStorage.setItem(CSM_KEY,JSON.stringify(a));}
+  window.chiefActionLifecycle={
+    list:csmLoad,
+    add:function(x){
+      const a=csmLoad(), now=new Date().toISOString();
+      const item=Object.assign({
+        id:"ACT-"+Date.now().toString(36).toUpperCase(),
+        status:"OPEN", priority:"MEDIUM", createdAt:now, updatedAt:now,
+        closureEvidence:"", verification:"", closedAt:"", verifiedAt:""
+      },x||{});
+      a.push(item); csmSave(a); return item;
+    },
+    update:function(id,changes){
+      const a=csmLoad(), i=a.findIndex(x=>x.id===id); if(i<0) return null;
+      a[i]=Object.assign({},a[i],changes||{}, {updatedAt:new Date().toISOString()});
+      if(a[i].status==="CLOSED" && !a[i].closedAt) a[i].closedAt=new Date().toISOString();
+      if(a[i].status==="VERIFIED/CLOSED" && !a[i].verifiedAt) a[i].verifiedAt=new Date().toISOString();
+      csmSave(a); return a[i];
+    },
+    summary:function(period){
+      const a=csmLoad().filter(x=>!period||x.period===period);
+      return {
+        total:a.length,
+        open:a.filter(x=>x.status==="OPEN").length,
+        progress:a.filter(x=>x.status==="IN PROGRESS").length,
+        closed:a.filter(x=>x.status==="CLOSED").length,
+        verified:a.filter(x=>x.status==="VERIFIED/CLOSED").length,
+        critical:a.filter(x=>String(x.priority).toUpperCase()==="CRITICAL" && x.status!=="VERIFIED/CLOSED").length,
+        high:a.filter(x=>String(x.priority).toUpperCase()==="HIGH" && x.status!=="VERIFIED/CLOSED").length
+      };
+    }
+  };
+
+  // Expose a clean management narrative builder. It uses only supplied records.
+  window.buildChiefManagementBrief=function(records,period,language){
+    const arr=Array.isArray(records)?records:[];
+    const act=chiefActionLifecycle.list().filter(x=>!period||x.period===period);
+    const active=act.filter(x=>x.status!=="VERIFIED/CLOSED");
+    const closed=act.filter(x=>x.status==="CLOSED"||x.status==="VERIFIED/CLOSED");
+    const n=arr.length;
+    const lang=language||"id";
+    const id=[
+      "RINGKASAN MANAJEMEN",
+      `Periode: ${period||"Tidak ditentukan"}`,
+      `Sumber data yang diterima: ${n} record.`,
+      `Tindakan aktif: ${active.length}. Tindakan selesai: ${closed.length}.`,
+      "",
+      "Fokus Management:",
+      active.length ? active.map((x,i)=>`${i+1}. [${x.priority}] ${x.title||x.action||"Tindakan terbuka"} — ${x.status}`).join("\n") : "Tidak terdapat tindakan aktif berdasarkan data yang tersedia.",
+      "",
+      "Status Penutupan:",
+      closed.length ? closed.map((x,i)=>`${i+1}. ${x.title||x.action||"Tindakan"} — ${x.status}${x.closedAt?" — ditutup "+new Date(x.closedAt).toLocaleDateString("id-ID"):""}`).join("\n") : "Belum terdapat tindakan yang ditutup berdasarkan data yang tersedia."
+    ].join("\n");
+    if(lang==="id") return id;
+    const en=id
+      .replace("RINGKASAN MANAJEMEN","MANAGEMENT SUMMARY")
+      .replace("Periode:","Period:")
+      .replace("Sumber data yang diterima:","Source records received:")
+      .replace("Tindakan aktif:","Active actions:")
+      .replace("Tindakan selesai:","Completed actions:")
+      .replace("Fokus Management:","Management Focus:")
+      .replace("Tidak terdapat tindakan aktif berdasarkan data yang tersedia.","No active actions based on the available data.")
+      .replace("Status Penutupan:","Closure Status:")
+      .replace("Belum terdapat tindakan yang ditutup berdasarkan data yang tersedia.","No closed actions based on the available data.");
+    return en;
+  };
+
+  // Add a small, non-intrusive lifecycle panel to the existing page.
+  function addLifecyclePanel(){
+    if(document.getElementById("chiefLifecyclePanel")) return;
+    const host=document.querySelector("main")||document.body;
+    const box=document.createElement("section");
+    box.id="chiefLifecyclePanel";
+    box.style.cssText="margin:20px auto;max-width:1100px;padding:18px;border-radius:18px;background:#fff;border:1px solid #dbe5ef;box-shadow:0 8px 24px rgba(10,45,80,.08)";
+    box.innerHTML=`
+      <h2 style="margin:0 0 8px;font-size:20px;color:#123b73">Management Action & Closure</h2>
+      <p style="margin:0 0 14px;color:#667085">Kelola temuan sampai selesai tanpa menghapus histori. Gunakan status OPEN → IN PROGRESS → CLOSED → VERIFIED/CLOSED.</p>
+      <div id="chiefLifecycleStats" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+      <div style="margin-top:14px;display:grid;gap:10px">
+        <input id="csmTitle" placeholder="Temuan / tindakan" style="padding:12px;border:1px solid #ccd6e0;border-radius:10px">
+        <select id="csmPriority" style="padding:12px;border:1px solid #ccd6e0;border-radius:10px">
+          <option>CRITICAL</option><option>HIGH</option><option selected>MEDIUM</option><option>LOW</option>
+        </select>
+        <select id="csmStatus" style="padding:12px;border:1px solid #ccd6e0;border-radius:10px">
+          <option>OPEN</option><option>IN PROGRESS</option><option>CLOSED</option><option>VERIFIED/CLOSED</option>
+        </select>
+        <textarea id="csmEvidence" placeholder="Evidence / bukti penyelesaian / verifikasi" style="min-height:90px;padding:12px;border:1px solid #ccd6e0;border-radius:10px"></textarea>
+        <button id="csmAdd" type="button" style="padding:12px;border:0;border-radius:10px;background:#1769aa;color:white;font-weight:700">Simpan Action</button>
+      </div>
+      <div id="chiefLifecycleList" style="margin-top:16px"></div>`;
+    host.appendChild(box);
+    const render=()=>{
+      const activePeriod=state.period; const a=chiefActionLifecycle.list().filter(x=>x.period===activePeriod || (!x.period && String(x.scope||"").startsWith(activePeriod+"|"))), q={total:a.length,open:a.filter(x=>x.status==="OPEN").length,progress:a.filter(x=>x.status==="IN PROGRESS").length,closed:a.filter(x=>x.status==="CLOSED").length,verified:a.filter(x=>x.status==="VERIFIED/CLOSED").length};
+      document.getElementById("chiefLifecycleStats").innerHTML=
+        [["TOTAL",q.total],["OPEN",q.open],["IN PROGRESS",q.progress],["CLOSED",q.closed],["VERIFIED",q.verified]]
+        .map(x=>`<span style="padding:8px 10px;border-radius:999px;background:#eef4f9;color:#173b63;font-size:12px;font-weight:700">${x[0]} ${x[1]}</span>`).join("");
+      document.getElementById("chiefLifecycleList").innerHTML=a.length?a.slice().reverse().map(x=>`
+        <div style="padding:12px;margin-top:8px;border:1px solid #e3e8ef;border-radius:12px">
+          <b>${String(x.title||x.action||"Action").replace(/</g,"&lt;")}</b>
+          <div style="font-size:12px;color:#667085;margin-top:5px">${x.priority} · ${x.status}</div>
+          ${x.closureEvidence?`<div style="margin-top:7px;font-size:13px">${String(x.closureEvidence).replace(/</g,"&lt;")}</div>`:""}
+          <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+            ${["OPEN","IN PROGRESS","CLOSED","VERIFIED/CLOSED"].map(st=>`<button type="button" data-csm="${x.id}" data-st="${st}" style="padding:7px 9px;border:1px solid #ccd6e0;border-radius:8px;background:#fff">${st}</button>`).join("")}
+          </div>
+        </div>`).join(""):"<div style='color:#667085'>Belum ada action.</div>";
+      box.querySelectorAll("[data-csm]").forEach(b=>b.onclick=()=>{
+        chiefActionLifecycle.update(b.dataset.csm,{status:b.dataset.st});
+        render();
+      });
+    };
+    document.getElementById("csmAdd").onclick=()=>{
+      const title=document.getElementById("csmTitle").value.trim();
+      if(!title)return;
+      chiefActionLifecycle.add({
+        title, priority:document.getElementById("csmPriority").value,
+        status:document.getElementById("csmStatus").value,
+        period:state.period,scope:currentScope()
+        ,closureEvidence:document.getElementById("csmEvidence").value.trim()
+      });
+      document.getElementById("csmTitle").value="";
+      document.getElementById("csmEvidence").value="";
+      render();
+    };
+    window.__renderChiefLifecycle=render;
+    render();
+  }
+  if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",addLifecyclePanel); else addLifecyclePanel();
+})();
